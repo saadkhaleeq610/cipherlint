@@ -1,0 +1,225 @@
+#pragma once
+/* ==========================================================================
+ * sec_rules.hch -- CipherLint rule definitions
+ *
+ * Every check CipherLint performs is declared here. The pre-processor parses
+ * this file into a rule table at start-up, so rules can be added, changed or
+ * disabled without touching the analyzer. See README.md ("Rule DSL") for the
+ * grammar and the list of match conditions.
+ *
+ *   RULE <ID> {
+ *       cwe:      CWE-<n> | NONE,
+ *       title:    "<CWE title>",
+ *       severity: CRITICAL | HIGH | MEDIUM | LOW,
+ *       scope:    file | project,
+ *       match:    cond && cond && ...,
+ *       message:  "<one-line description>",
+ *       fix:      "<suggested remediation>",          (optional)
+ *       rewrite:  <Safe-Fix action>                    (optional)
+ *   }
+ * ========================================================================== */
+
+CONTEXT security {
+
+    /* ---------------- CWE-120: classic buffer overflow ---------------- */
+    RULE R120_01 {
+        cwe: CWE-120, title: "Classic Buffer Overflow", severity: CRITICAL, scope: file,
+        match: call(gets|_getws),
+        message: "gets() reads an unbounded line into a fixed-size buffer",
+        fix: "use fgets(buf, sizeof buf, stdin)",
+        rewrite: rename(cl_safe_$)
+    }
+    RULE R120_02 {
+        cwe: CWE-120, title: "Classic Buffer Overflow", severity: HIGH, scope: file,
+        match: call(strcpy|strcat|wcscpy|wcscat|lstrcpy|lstrcat|StrCpy|StrCat) && !copy_fits(),
+        message: "unbounded string copy into a fixed-size buffer",
+        fix: "use snprintf(dst, sizeof dst, \"%s\", src) or a bounded copy",
+        rewrite: rename(cl_safe_$)
+    }
+    RULE R120_03 {
+        cwe: CWE-120, title: "Classic Buffer Overflow", severity: MEDIUM, scope: file,
+        match: call(sprintf|vsprintf|swprintf),
+        message: "sprintf() writes without knowing the size of the destination",
+        fix: "use snprintf(dst, sizeof dst, fmt, ...)",
+        rewrite: rename(cl_safe_$)
+    }
+    RULE R120_04 {
+        cwe: CWE-120, title: "Classic Buffer Overflow", severity: HIGH, scope: file,
+        match: call(scanf|fscanf|sscanf|wscanf) && arg(fmt, "%s|%\["),
+        message: "%s conversion without a field width can overflow the destination",
+        fix: "give every %s a maximum width, e.g. %63s for char buf[64]",
+        rewrite: bound_format
+    }
+    RULE R120_05 {
+        cwe: CWE-120, title: "Classic Buffer Overflow", severity: MEDIUM, scope: file,
+        match: call(memcpy|memmove|CopyMemory) && arg(2, nonconst) && !copy_fits()
+               && unguarded("sizeof|<|>|min\(|MIN\("),
+        message: "memcpy() length is not checked against the destination size",
+        fix: "check the length against sizeof(dst) before copying"
+    }
+
+    /* ---------------- CWE-78: OS command injection ---------------- */
+    RULE R78_01 {
+        cwe: CWE-78, title: "OS Command Injection", severity: HIGH, scope: file,
+        match: call(system|popen|_popen|_wsystem|execl|execlp|execvp|execv|WinExec|ShellExecuteA)
+               && arg(0, nonconst),
+        message: "command interpreter invoked with a non-constant command string",
+        fix: "validate the input against an allow-list or use an exec-style API without a shell",
+        rewrite: rename(cl_safe_$)
+    }
+    RULE R78_02 {
+        cwe: CWE-78, title: "OS Command Injection", severity: HIGH, scope: project,
+        match: xfile_call(system|popen|_popen|execl|execlp|execvp|WinExec),
+        message: "command built from input reaches a shell through a helper in another file",
+        fix: "validate and quote input before calling the helper"
+    }
+
+    /* ---------------- CWE-798: hard-coded credentials ---------------- */
+    RULE R798_01 {
+        cwe: CWE-798, title: "Use of Hard-coded Credentials", severity: HIGH, scope: file,
+        match: named_literal("(?i)(pass(word|wd|phrase)?|pwd|secret|api_?key|access_?key|token|private_?key|credential|auth_?key)"),
+        message: "credential stored in a string literal",
+        fix: "load secrets from the environment or a protected configuration store",
+        rewrite: env_secret
+    }
+    RULE R798_02 {
+        cwe: CWE-798, title: "Use of Hard-coded Credentials", severity: CRITICAL, scope: file,
+        match: literal("AKIA[0-9A-Z]{16}|-----BEGIN ([A-Z]+ )?PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{36}|sk_live_[0-9A-Za-z]{16,}|xox[baprs]-[0-9A-Za-z-]{10,}|AIza[0-9A-Za-z_-]{35}"),
+        message: "string literal matches the format of a real access key",
+        fix: "revoke the key and load it from the environment at run time"
+    }
+
+    /* ---------------- CWE-476: NULL pointer dereference ---------------- */
+    RULE R476_01 {
+        cwe: CWE-476, title: "NULL Pointer Dereference", severity: MEDIUM, scope: project,
+        match: unchecked(malloc|calloc|realloc|strdup|strndup|fopen|getenv|strchr|strstr|strrchr|_strdup),
+        message: "pointer that may be NULL is dereferenced without a check",
+        fix: "test the pointer against NULL before using it",
+        rewrite: null_check
+    }
+
+    /* ---------------- CWE-190: integer overflow ---------------- */
+    RULE R190_01 {
+        cwe: CWE-190, title: "Integer Overflow or Wraparound", severity: MEDIUM, scope: file,
+        match: call(malloc|realloc|alloca|_alloca|new[]) && arg(any, arith)
+               && unguarded("SIZE_MAX|INT_MAX|UINT_MAX|overflow|numeric_limits|max_size"),
+        message: "allocation size is computed with unchecked multiplication",
+        fix: "check the operands (n > SIZE_MAX / size) or use calloc(n, size)",
+        rewrite: checked_mul
+    }
+
+    /* ---------------- CWE-22: path traversal ---------------- */
+    RULE R22_01 {
+        cwe: CWE-22, title: "Path Traversal", severity: MEDIUM, scope: file,
+        match: call(fopen|freopen|open|_open|_wfopen|ifstream|ofstream|fstream|remove|unlink|rename|opendir|CreateFileA|CreateFileW|.open)
+               && arg(0, nonconst)
+               && unguarded("\.\.|realpath|canonical|PathCanonicalize|is_safe|sanitize|validate|basename"),
+        message: "file path built from external input is opened without a '..' or base-directory check",
+        fix: "reject absolute paths and '..' components, or resolve with realpath() and check the prefix",
+        rewrite: wrap_arg(0, cl_safe_path)
+    }
+
+    /* ---------------- CWE-134: format string ---------------- */
+    RULE R134_01 {
+        cwe: CWE-134, title: "Use of Externally-Controlled Format String", severity: HIGH, scope: file,
+        match: call(printf|fprintf|sprintf|snprintf|vprintf|vfprintf|vsprintf|vsnprintf|syslog|wprintf|fwprintf|dprintf)
+               && arg(fmt, nonliteral),
+        message: "format string is not a string literal",
+        fix: "pass the data as an argument: printf(\"%s\", msg)",
+        rewrite: format_literal
+    }
+
+    /* ---------------- CWE-401: memory leak ---------------- */
+    RULE R401_01 {
+        cwe: CWE-401, title: "Missing Release of Memory after Effective Lifetime", severity: MEDIUM,
+        scope: project,
+        match: leak(malloc|calloc|realloc|strdup|strndup|_strdup|new|new[]),
+        message: "allocated memory is never released on this path",
+        fix: "free()/delete the memory before the function returns, or use a smart pointer",
+        rewrite: add_release
+    }
+}
+
+CONTEXT optimize {
+    RULE P01 {
+        cwe: NONE, title: "Repeated strlen() in loop condition", severity: MEDIUM, scope: file,
+        match: loop_cond_call(strlen|wcslen),
+        message: "strlen() in a loop condition makes the loop O(n^2)",
+        fix: "compute the length once before the loop"
+    }
+    RULE P02 {
+        cwe: NONE, title: "Loop-invariant computation", severity: LOW, scope: file,
+        match: loop_invariant(),
+        message: "the same value is recomputed on every loop iteration",
+        fix: "hoist the computation out of the loop"
+    }
+    RULE P03 {
+        cwe: NONE, title: "Unused variable", severity: LOW, scope: project,
+        match: unused_var(),
+        message: "variable is never read",
+        fix: "remove the variable"
+    }
+    RULE P04 {
+        cwe: NONE, title: "Unused function", severity: LOW, scope: project,
+        match: unused_func(),
+        message: "function is never called",
+        fix: "remove the function or mark it [[maybe_unused]] if it is kept on purpose"
+    }
+    RULE P05 {
+        cwe: NONE, title: "Expensive pass-by-value", severity: LOW, scope: file,
+        match: byvalue_param("^(const )?(std::)?(string|vector|map|set|unordered_map|unordered_set|list|deque|basic_string)\b"),
+        message: "large object is copied on every call",
+        fix: "pass by const reference"
+    }
+    RULE P06 {
+        cwe: NONE, title: "Allocation inside loop", severity: LOW, scope: file,
+        match: call(malloc|calloc|new|new[]) && in_loop(),
+        message: "heap allocation on every loop iteration",
+        fix: "allocate once outside the loop and reuse the buffer"
+    }
+}
+
+CONTEXT strict {
+    RULE S01 {
+        cwe: NONE, title: "Syntax error", severity: HIGH, scope: file,
+        match: syntax_error(),
+        message: "the code does not conform to the supported grammar",
+        fix: "correct the syntax at the reported position"
+    }
+    RULE S02 {
+        cwe: NONE, title: "Undeclared identifier", severity: HIGH, scope: project,
+        match: undeclared(),
+        message: "identifier is used but never declared",
+        fix: "declare the variable or include the header that declares it"
+    }
+    RULE S03 {
+        cwe: NONE, title: "Uninitialised variable", severity: HIGH, scope: project,
+        match: uninitialized(),
+        message: "variable is read before it is given a value",
+        fix: "initialise the variable at its declaration"
+    }
+    RULE S04 {
+        cwe: NONE, title: "Missing return", severity: HIGH, scope: file,
+        match: missing_return(),
+        message: "non-void function can end without returning a value",
+        fix: "return a value on every path"
+    }
+    RULE S05 {
+        cwe: NONE, title: "Assignment in condition", severity: MEDIUM, scope: file,
+        match: assign_in_cond(),
+        message: "'=' used where '==' was probably intended",
+        fix: "use '==' for comparison"
+    }
+    RULE S06 {
+        cwe: NONE, title: "Missing braces", severity: LOW, scope: file,
+        match: missing_braces(),
+        message: "control statement body is not enclosed in braces",
+        fix: "always use { } around if/else/loop bodies"
+    }
+    RULE S07 {
+        cwe: NONE, title: "Unreachable code", severity: LOW, scope: file,
+        match: unreachable(),
+        message: "statement can never be executed",
+        fix: "remove the dead code or fix the control flow"
+    }
+}

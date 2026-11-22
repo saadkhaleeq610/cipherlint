@@ -1,0 +1,17 @@
+gcd(84, 36) = 12
+factorial(10) = 3628800
+fib(20) = 6765, primes below 100 = 25
+power(3, 5) = 243
+-7 / 2 = -3, -7 % 2 = -1, 7.0 / 2 = 3.50
+sorted: 3 4 7 16 19 23 42 88
+index of 23 = 5, index of 5 = -1
+reversed: relipmoC (8 chars, 3 vowels)
+upper: RELIPMOC, first char code 82, as char R
+caesar: khoor
+distance = 5.000
+shapes: circle square other (5)
+ids: 101 102
+transpose row0: 3 12 21, trace=45
+squares: 5 items, last 25
+ratio 3.14286 grade B calls 1
+x=0 y=-1 hex=ff padded=[   42] [7   ]
