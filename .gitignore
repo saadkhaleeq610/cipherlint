@@ -1,0 +1,9 @@
+bin/
+build/
+cipherlint_out/
+__pycache__/
+*.pyc
+*.obj
+*.o
+cipherlint_demo.log
+clean_output.txt
