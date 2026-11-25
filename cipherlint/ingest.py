@@ -94,10 +94,11 @@ def clone_repository(url: str, branch: str | None, dest: Path, timeout: int = 30
             low = err.lower()
             if "could not resolve host" in low or "unable to access" in low and "resolve" in low:
                 raise IngestError(f"network failure while cloning {url}: {err.splitlines()[-1]}")
-            if "not found" in low or "could not read username" in low or "authentication" in low:
-                raise IngestError(f"repository {url} not found or not public")
+            # Check the branch first: git's branch message also contains "not found".
             if "remote branch" in low and "not found" in low:
                 raise IngestError(f"branch '{branch}' not found in {url}")
+            if "not found" in low or "could not read username" in low or "authentication" in low:
+                raise IngestError(f"repository {url} not found or not public")
             raise IngestError(f"git clone failed: {err.splitlines()[-1] if err else 'unknown error'}")
         return
     try:
