@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import re
+import os
 import shutil
 import subprocess
 import sys
@@ -26,7 +27,7 @@ from cipherlint.engine import Engine  # noqa: E402
 from cipherlint.frontend import FRONTEND_BIN, ensure_frontend, run_frontend  # noqa: E402
 from cipherlint.graph import ProjectGraph  # noqa: E402
 from cipherlint.hch import HchError, load_rules, parse_rules  # noqa: E402
-from cipherlint.ingest import IngestError, parse_github_url, prepare  # noqa: E402
+from cipherlint.ingest import IngestError, clone_repository, parse_github_url, prepare  # noqa: E402
 from cipherlint.toolchain import find_compiler  # noqa: E402
 
 RULES = ROOT / "sec_rules.hch"
@@ -228,6 +229,23 @@ class IngestTests(unittest.TestCase):
             prepare("https://example.com/repo")
         with self.assertRaisesRegex(IngestError, "not a supported"):
             prepare(str(ROOT / "sec_rules.hch"))
+
+    def test_missing_branch_is_reported_as_branch_not_repository(self):
+        # Regression: a missing branch was reported as "repository not found or not public".
+        if shutil.which("git") is None:
+            self.skipTest("git not installed")
+        repo = Path(tempfile.mkdtemp(prefix="cl_repo_"))
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True, env=env)
+        subprocess.run(["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "init"],
+                       check=True, env=env)
+        try:
+            dest = Path(tempfile.mkdtemp(prefix="cl_clone_")) / "x"
+            with self.assertRaisesRegex(IngestError, "branch 'no-such-branch' not found"):
+                clone_repository(str(repo), "no-such-branch", dest)
+        finally:
+            shutil.rmtree(repo, ignore_errors=True)
 
     def test_discovery_finds_all_extensions(self):
         ws = prepare(str(DEMO))
