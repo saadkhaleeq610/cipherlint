@@ -27,7 +27,7 @@ from cipherlint.engine import Engine  # noqa: E402
 from cipherlint.frontend import FRONTEND_BIN, ensure_frontend, run_frontend  # noqa: E402
 from cipherlint.graph import ProjectGraph  # noqa: E402
 from cipherlint.hch import HchError, load_rules, parse_rules  # noqa: E402
-from cipherlint.ingest import IngestError, clone_repository, parse_github_url, prepare  # noqa: E402
+from cipherlint.ingest import IngestError, clone_repository, discover, parse_github_url, prepare  # noqa: E402
 from cipherlint.toolchain import find_compiler  # noqa: E402
 
 RULES = ROOT / "sec_rules.hch"
@@ -246,6 +246,22 @@ class IngestTests(unittest.TestCase):
                 clone_repository(str(repo), "no-such-branch", dest)
         finally:
             shutil.rmtree(repo, ignore_errors=True)
+
+    def test_symlinked_files_are_not_followed(self):
+        # Regression: a symlink pointing outside the project must not be scanned.
+        outside = Path(tempfile.mkdtemp(prefix="cl_outside_"))
+        project = Path(tempfile.mkdtemp(prefix="cl_project_"))
+        try:
+            (outside / "secret.cpp").write_text('static const char* token = "hunter2";\n')
+            (project / "real.cpp").write_text("int main() { return 0; }\n")
+            try:
+                os.symlink(outside / "secret.cpp", project / "link.cpp")
+            except OSError:
+                self.skipTest("creating symbolic links needs extra privileges on this system")
+            self.assertEqual([p.name for p in discover(project)], ["real.cpp"])
+        finally:
+            shutil.rmtree(outside, ignore_errors=True)
+            shutil.rmtree(project, ignore_errors=True)
 
     def test_discovery_finds_all_extensions(self):
         ws = prepare(str(DEMO))

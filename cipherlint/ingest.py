@@ -128,10 +128,15 @@ def discover(root: Path, excludes: list[str] | None = None) -> list[Path]:
         for fn in sorted(filenames):
             if not fn.lower().endswith(SUPPORTED_EXTENSIONS):
                 continue
+            full = Path(dirpath) / fn
+            # A symlink can point outside the project (e.g. to a private file).
+            # Skip it; a real file inside the project is still scanned directly.
+            if full.is_symlink():
+                continue
             rel = f"{rel_dir}/{fn}".lstrip("./") if rel_dir != "." else fn
             if any(fnmatch(rel, pat) or fnmatch(fn, pat) for pat in excludes):
                 continue
-            found.append(Path(dirpath) / fn)
+            found.append(full)
     return found
 
 
