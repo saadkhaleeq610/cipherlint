@@ -303,6 +303,13 @@ class EndToEndTests(unittest.TestCase):
         finally:
             shutil.rmtree(broken, ignore_errors=True)
 
+    def test_cloned_repositories_are_not_built_by_default(self):
+        from cipherlint.cli import should_build
+        self.assertFalse(should_build(False, True, False))   # clone, no flag: do not compile
+        self.assertTrue(should_build(False, True, True))     # clone, --build-clone: compile
+        self.assertTrue(should_build(False, False, False))   # local folder: compile as before
+        self.assertFalse(should_build(True, False, False))   # --no-build: never compile
+
     def test_cli_errors(self):
         code, _, err = run_cli("no/such/dir", "--out", str(self.out))
         self.assertEqual(code, 2)

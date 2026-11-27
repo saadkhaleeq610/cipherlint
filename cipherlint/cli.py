@@ -49,6 +49,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="skip files/directories matching GLOB (repeatable)")
     ap.add_argument("--no-fix", action="store_true", help="do not run the Safe-Fix transpiler")
     ap.add_argument("--no-build", action="store_true", help="do not compile output.cpp")
+    ap.add_argument("--build-clone", action="store_true",
+                    help="also compile the Safe-Fix output of a cloned GitHub repository "
+                         "(off by default: it runs the compiler on code you did not write)")
     ap.add_argument("--compiler", choices=["gcc", "clang", "msvc"], help="force a C++ compiler")
     ap.add_argument("--fail-on", choices=["CRITICAL", "HIGH", "MEDIUM", "LOW"], type=str.upper,
                     help="exit with status 1 if a finding of this severity or higher exists")
@@ -116,6 +119,11 @@ def _clean_outputs(out: Path) -> None:
                 p.unlink()
             except OSError:
                 pass
+
+
+def should_build(no_build: bool, is_clone: bool, build_clone: bool) -> bool:
+    """Compile the fixed output unless disabled, and never for a clone without --build-clone."""
+    return not no_build and (not is_clone or build_clone)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -203,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
             t = time.perf_counter()
             tr = Transpiler(ws, graph, findings, out).run()
             timings["transpile"] = time.perf_counter() - t
-            if not args.no_build:
+            if should_build(args.no_build, ws.is_clone, args.build_clone):
                 t = time.perf_counter()
                 mains = sum(len(graph.defs.get(n, [])) for n in ("main", "wmain", "WinMain", "wWinMain"))
                 br = build_binary(tr, out, mains, list(parsed.files), args.compiler)
