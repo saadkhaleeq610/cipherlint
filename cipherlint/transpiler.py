@@ -39,9 +39,17 @@ PRELUDE = r"""// ===== CipherLint Safe-Fix runtime (generated) =====
 #include <cstring>
 #include <string>
 // bounded replacements for strcpy/strcat/gets/sprintf (destination must be an array)
+// strcpy fails closed: input that does not fit stops the program instead of being cut short.
 template <std::size_t N>
 inline char* cl_safe_strcpy(char (&dst)[N], const char* src) {
-    std::snprintf(dst, N, "%s", src ? src : "");
+    if (!src) src = "";
+    const std::size_t len = std::strlen(src);
+    if (len >= N) {
+        std::fprintf(stderr, "CipherLint: input of %zu bytes does not fit in a %zu-byte buffer; "
+                             "stopping instead of overflowing\n", len, N);
+        std::exit(EXIT_FAILURE);
+    }
+    std::memcpy(dst, src, len + 1);
     return dst;
 }
 template <std::size_t N>
@@ -135,6 +143,11 @@ inline std::string cl_safe_path(const std::string& p) {
 AVAILABLE_WRAPPERS = {"cl_safe_strcpy", "cl_safe_strcat", "cl_safe_gets", "cl_safe_sprintf",
                       "cl_safe_system", "cl_safe_popen", "cl_safe__popen"}
 NEEDS_ARRAY = {"cl_safe_strcpy", "cl_safe_strcat", "cl_safe_gets", "cl_safe_sprintf"}
+# Wrappers whose behaviour differs from the original call; the difference is stated in the
+# Safe-Fix record and in the comment written next to the rewritten line.
+BEHAVIOUR_CHANGE = {
+    "cl_safe_strcpy": "behaviour change: input too long for the buffer now stops the program with an error",
+}
 SOURCE_EXTENSIONS = (".cpp", ".cc", ".cxx")
 
 
@@ -200,9 +213,12 @@ class Transpiler:
                     edits = handler(site, *args)
                     self._commit(site.file, edits)
                     statuses.append("applied")
-                    self._note(site.file, site.line, f"Safe-Fix {rule.id}: {action}")
+                    change = self._behaviour_change(action, args, site)
+                    self._note(site.file, site.line,
+                               f"Safe-Fix {rule.id}: {action}" + (f" ({change})" if change else ""))
+                    desc = self._describe(action, args, site)
                     result.records.append(FixRecord(fd.file, fd.line, rule.id, action, "applied",
-                                                    self._describe(action, args, site)))
+                                                    f"{desc}; {change}" if change else desc))
                 except ManualFix as exc:
                     statuses.append("manual")
                     self._note(site.file, site.line, f"manual review {rule.id}: {exc}")
@@ -226,6 +242,12 @@ class Transpiler:
         result.sources = self._unity_order([r for r in texts if r.lower().endswith(SOURCE_EXTENSIONS)])
         self._write_unity(result, texts)
         return result
+
+    @staticmethod
+    def _behaviour_change(action: str, args: list[str], site: Site) -> str:
+        if action == "rename" and args:
+            return BEHAVIOUR_CHANGE.get(args[0].replace("$", site.callee), "")
+        return ""
 
     @staticmethod
     def _describe(action: str, args: list[str], site: Site) -> str:
