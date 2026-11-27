@@ -94,7 +94,8 @@ SEV_STYLE = {"CRITICAL": ("bold", "white", "bgred"), "HIGH": ("bold", "bred"),
              "MEDIUM": ("bold", "byellow"), "LOW": ("bold", "cyan")}
 BAND_STYLE = {"Excellent": ("bold", "green"), "Good": ("bold", "green"),
               "Needs Improvement": ("bold", "byellow"), "High Risk": ("bold", "bred"),
-              "Critical Risk": ("bold", "white", "bgred")}
+              "Critical Risk": ("bold", "white", "bgred"),
+              "Not analysed": ("bold", "white")}
 
 
 def color_supported(stream=None) -> bool:
@@ -142,7 +143,9 @@ def print_dashboard(rep: ScanReport, color: bool, verbose: bool = False, limit: 
     p()
 
     shown = rep.findings if limit is None else rep.findings[:limit]
-    if not rep.findings:
+    if not rep.findings and rep.summary["band"] == "Not analysed":
+        p(s(" No file could be analysed. This result is not a security assessment.", "bold", "byellow"))
+    elif not rep.findings:
         p(s(" No findings: the project is clean under this context.", "bold", "green"))
     else:
         p(s(" FINDINGS", "bold"))
@@ -179,7 +182,7 @@ def print_dashboard(rep: ScanReport, color: bool, verbose: bool = False, limit: 
     score, band = rep.summary["score"], rep.summary["band"]
     filled = round(score / 5)
     bar = full * filled + empty * (20 - filled)
-    p(f"   {s(SCORE_LABEL.get(rep.mode, 'Health Score'), 'bold')}  {s(f'{score}/100', 'bold')}  "
+    p(f"   {s(SCORE_LABEL.get(rep.mode, 'Health Score'), 'bold')}  {s('n/a' if band == 'Not analysed' else f'{score}/100', 'bold')}  "
       f"[{s(bar, *BAND_STYLE[band][:2])}]  {s(band, *BAND_STYLE[band])}")
     p(s(f"   score = {rep.summary['formula']} = 100 - {rep.summary['penalty']}", "dim"))
 
@@ -274,7 +277,7 @@ sev=b.dataset.sev;apply();});document.getElementById('q').oninput=apply;
 """
 
 BAND_COLOR = {"Excellent": "#2b8a3e", "Good": "#5c940d", "Needs Improvement": "#d9a400",
-              "High Risk": "#e8590c", "Critical Risk": "#c92a2a"}
+              "High Risk": "#e8590c", "Critical Risk": "#c92a2a", "Not analysed": "#868e96"}
 
 
 def _e(x) -> str:
@@ -286,12 +289,13 @@ def write_html(rep: ScanReport, path: Path) -> None:
     score, band = sm["score"], sm["band"]
     col = BAND_COLOR[band]
     circ = 2 * 3.14159 * 52
+    shown_score = "n/a" if band == "Not analysed" else score
     gauge = (f'<svg width="140" height="140" viewBox="0 0 120 120" role="img" aria-label="score {score}">'
              f'<circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="10"/>'
              f'<circle cx="60" cy="60" r="52" fill="none" stroke="{col}" stroke-width="10" '
              f'stroke-dasharray="{circ * score / 100:.1f} {circ:.1f}" transform="rotate(-90 60 60)" '
              f'stroke-linecap="round"/><text x="60" y="68" text-anchor="middle" font-size="28" '
-             f'font-weight="700" fill="currentColor">{score}</text></svg>')
+             f'font-weight="700" fill="currentColor">{shown_score}</text></svg>')
     c = sm["counts"]
     chips = "".join(f'<div class="chip"><span class="sev {k}">{k}</span><b>{c[k]}</b></div>'
                     for k in ("CRITICAL", "HIGH", "MEDIUM", "LOW"))
@@ -319,7 +323,7 @@ def write_html(rep: ScanReport, path: Path) -> None:
             + f"<p class='muted'>Confidence: {_e(fd.confidence)}</p></details></td></tr>")
     findings_html = ("<table><thead><tr><th>Severity</th><th>ID</th><th>Title</th><th>Location</th>"
                      "<th>Function</th><th>Rule</th></tr></thead><tbody>" + "".join(frows) +
-                     "</tbody></table>") if frows else '<p class="ok">No findings under this context.</p>'
+                     "</tbody></table>") if frows else ('<p class="bad">No file could be analysed. This result is not a security assessment.</p>' if band == "Not analysed" else '<p class="ok">No findings under this context.</p>')
 
     # CWE breakdown
     cwe_html = ""
