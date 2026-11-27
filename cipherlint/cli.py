@@ -196,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
         engine = Engine(table, graph, mode)
         findings = engine.run()
         timings["rules"] = time.perf_counter() - t
-        summary = summarize(findings)
+        summary = summarize(findings, [{"errors": len(f.errors)} for f in parsed.files.values()])
 
         tr = br = None
         if mode == "security" and not args.no_fix:

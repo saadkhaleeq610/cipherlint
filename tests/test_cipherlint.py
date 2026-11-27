@@ -214,6 +214,18 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(scoring.risk_band(10, none), "Critical Risk")
         self.assertEqual(scoring.risk_band(90, {"CRITICAL": 1}), "High Risk")
 
+    def test_analysis_status_and_not_analysed_band(self):
+        from types import SimpleNamespace
+        self.assertEqual(scoring.analysis_status([{"errors": 0}]), "Complete")
+        self.assertEqual(scoring.analysis_status([{"errors": 0}, {"errors": 2}]), "Partial")
+        self.assertEqual(scoring.analysis_status([{"errors": 1}]), "Not analysed")
+        self.assertEqual(scoring.analysis_status([]), "Not analysed")
+        broken = scoring.summarize([], [{"errors": 1}])
+        self.assertEqual((broken["band"], broken["score"]), ("Not analysed", 100))
+        self.assertEqual(scoring.summarize([], [{"errors": 0}])["band"], "Excellent")
+        self.assertTrue(scoring.summarize([SimpleNamespace(severity="CRITICAL")])["critical_findings_present"])
+        self.assertFalse(scoring.summarize([])["critical_findings_present"])
+
 
 class IngestTests(unittest.TestCase):
     def test_github_url_forms(self):
@@ -260,6 +272,20 @@ class EndToEndTests(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.out, ignore_errors=True)
+
+    def test_unanalysed_scan_is_not_reported_as_clean(self):
+        broken = Path(tempfile.mkdtemp(prefix="cl_broken_"))
+        try:
+            (broken / "broken.cpp").write_text("this is not C++ {{{ ;;; @@@\n", encoding="utf-8")
+            code, out, _ = run_cli(str(broken), "--mode", "security", "--no-fix", "--no-build",
+                                   "--out", str(self.out))
+            self.assertIn("No file could be analysed", out)
+            self.assertNotIn("project is clean", out)
+            html = (self.out / "audit_report.html").read_text(encoding="utf-8")
+            self.assertIn("No file could be analysed", html)
+            self.assertNotIn("No findings under this context", html)
+        finally:
+            shutil.rmtree(broken, ignore_errors=True)
 
     def test_cli_errors(self):
         code, _, err = run_cli("no/such/dir", "--out", str(self.out))
