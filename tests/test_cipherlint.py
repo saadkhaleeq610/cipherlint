@@ -355,16 +355,22 @@ class EndToEndTests(unittest.TestCase):
             fixed_src = (self.out / "fixed" / "vulnerable.cpp").read_text(encoding="utf-8")
             self.assertIn("behaviour change: input too long for the buffer now stops the program", fixed_src)
 
-    def test_hardcoded_secret_is_masked_in_snippets(self):
+    def test_hardcoded_secrets_are_never_shown_in_full(self):
+        # The demo plants a password (vulnerable.cpp:11) and a fake AWS key in a macro (config.h:6).
         code, out, _ = run_cli(str(DEMO), "--mode", "security", "--no-fix", "--no-build",
                                "--out", str(self.out))
         report = json.loads((self.out / "cipherlint_report.json").read_text(encoding="utf-8"))
         html = (self.out / "audit_report.html").read_text(encoding="utf-8")
-        secret = [f for f in report["findings"] if f["file"] == "vulnerable.cpp" and f["line"] == 11]
-        self.assertTrue(secret, "the hunter2 finding at vulnerable.cpp:11 is expected")
-        self.assertIn('"hu***r2"', secret[0]["snippet"])
-        for where, text in (("terminal", out), ("json", json.dumps(report)), ("html", html)):
-            self.assertNotIn("hunter2", text, f"secret shown in full in the {where} report")
+        found = {(f["file"], f["line"]): f for f in report["findings"] if f["cwe"] == "CWE-798"}
+        self.assertIn(("vulnerable.cpp", 11), found)
+        self.assertIn(("config.h", 6), found)
+        self.assertIn('"hu***r2"', found[("vulnerable.cpp", 11)]["snippet"])
+        key = found[("config.h", 6)]
+        self.assertIn('"AK' + "*" * 16 + 'LE"', key["snippet"])
+        self.assertIn('"AK' + "*" * 16 + 'LE"', key["explanation"])
+        for secret in ("hunter2", "AKIAIOSFODNN7EXAMPLE"):
+            for where, text in (("terminal", out), ("json", json.dumps(report)), ("html", html)):
+                self.assertNotIn(secret, text, f"{secret} shown in full in the {where} report")
 
     def test_list_rules(self):
         code, out, _ = run_cli("--list-rules")
