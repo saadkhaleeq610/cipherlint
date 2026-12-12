@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .conditions import EvalContext, Site
+from .conditions import EvalContext, Site, mask_literals
 from .graph import ProjectGraph
 from .hch import Rule, RuleTable
 
@@ -105,11 +105,16 @@ class Engine:
                 text = text[:87] + "..."
             where = f" in {site.func.base}()" if site.func else ""
             site.detail = f"{rule.message}: '{text}'{where}"
+        snippet = f.line_text(site.line).strip()
+        explanation = site.detail
+        if rule.cwe == "CWE-798":   # never print a hard-coded secret in full (terminal, HTML or JSON)
+            snippet = mask_literals(snippet)
+            explanation = mask_literals(explanation)   # e.g. 'macro API_KEY expands to "..."'
         return Finding(
             rule_ids=[rule.id], cwe=rule.cwe, title=rule.title, severity=rule.severity,
             mode=self.mode, file=f.rel, line=site.line, col=site.col, function=func,
-            snippet=f.line_text(site.line).strip(), message=rule.message,
-            explanation=site.detail, fix=rule.fix, confidence=site.confidence, related=related,
+            snippet=snippet, message=rule.message,
+            explanation=explanation, fix=rule.fix, confidence=site.confidence, related=related,
             rewrites=[(rule, site)] if rule.rewrite else [])
 
     @staticmethod

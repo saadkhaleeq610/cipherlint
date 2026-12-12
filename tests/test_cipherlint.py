@@ -201,6 +201,13 @@ class DetectionTests(unittest.TestCase):
 
 
 class ScoringTests(unittest.TestCase):
+    def test_mask_literals(self):
+        from cipherlint.conditions import mask_literals
+        self.assertEqual(mask_literals('const char* k = "hunter2";'), 'const char* k = "hu***r2";')
+        self.assertEqual(mask_literals('#define KEY "abc"'), '#define KEY "***"')
+        self.assertEqual(mask_literals('f("ab\\"cdef", x);'), 'f("ab****ef", x);')   # escaped quote stays inside
+        self.assertEqual(mask_literals("int x = 3;"), "int x = 3;")
+
     def test_formula_and_bands(self):
         self.assertEqual(scoring.health_score({"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}), 100)
         self.assertEqual(scoring.health_score({"CRITICAL": 1, "HIGH": 2, "MEDIUM": 3, "LOW": 4}),
@@ -339,12 +346,38 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual(code, 1)  # --fail-on CRITICAL
             self.assertEqual(report["build"]["status"], "built", report["build"])
             binary = Path(report["build"]["binary"])
-            run = subprocess.run([str(binary), "B" * 60], input="ls; rm -rf /\n" + "A" * 200 + "\n",
+            stdin = "ls; rm -rf /\n" + "A" * 200 + "\n"
+            run = subprocess.run([str(binary), "Bk7"], input=stdin,
                                  capture_output=True, text=True, timeout=30, cwd=self.out)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn("blocked unsafe shell command", run.stderr)
             self.assertIn("Hello, " + "A" * 15 + "\n", run.stdout)   # name[16] holds 15 chars
-            self.assertIn("title: " + "B" * 7 + "\n", run.stdout)    # title[8] holds 7 chars
+            self.assertIn("title: Bk7\n", run.stdout)                 # fits in title[8]
+            # strcpy fails closed: a title too long for title[8] stops the program, it is not cut short
+            run = subprocess.run([str(binary), "B" * 60], input=stdin,
+                                 capture_output=True, text=True, timeout=30, cwd=self.out)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("does not fit in a 8-byte buffer", run.stderr)
+            self.assertNotIn("title: ", run.stdout)
+            fixed_src = (self.out / "fixed" / "vulnerable.cpp").read_text(encoding="utf-8")
+            self.assertIn("behaviour change: input too long for the buffer now stops the program", fixed_src)
+
+    def test_hardcoded_secrets_are_never_shown_in_full(self):
+        # The demo plants a password (vulnerable.cpp:11) and a fake AWS key in a macro (config.h:6).
+        code, out, _ = run_cli(str(DEMO), "--mode", "security", "--no-fix", "--no-build",
+                               "--out", str(self.out))
+        report = json.loads((self.out / "cipherlint_report.json").read_text(encoding="utf-8"))
+        html = (self.out / "audit_report.html").read_text(encoding="utf-8")
+        found = {(f["file"], f["line"]): f for f in report["findings"] if f["cwe"] == "CWE-798"}
+        self.assertIn(("vulnerable.cpp", 11), found)
+        self.assertIn(("config.h", 6), found)
+        self.assertIn('"hu***r2"', found[("vulnerable.cpp", 11)]["snippet"])
+        key = found[("config.h", 6)]
+        self.assertIn('"AK' + "*" * 16 + 'LE"', key["snippet"])
+        self.assertIn('"AK' + "*" * 16 + 'LE"', key["explanation"])
+        for secret in ("hunter2", "AKIAIOSFODNN7EXAMPLE"):
+            for where, text in (("terminal", out), ("json", json.dumps(report)), ("html", html)):
+                self.assertNotIn(secret, text, f"{secret} shown in full in the {where} report")
 
     def test_list_rules(self):
         code, out, _ = run_cli("--list-rules")

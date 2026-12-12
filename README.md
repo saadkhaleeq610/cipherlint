@@ -224,7 +224,7 @@ conditions filter them.
 
 | Action | Effect |
 |---|---|
-| `rename(cl_safe_$)` | `strcpy`, `strcat`, `gets`, `sprintf` become bounded template wrappers (destination must be an array); `system`/`popen` refuse shell metacharacters |
+| `rename(cl_safe_$)` | `strcpy`, `strcat`, `gets`, `sprintf` become bounded template wrappers (destination must be an array); `cl_safe_strcpy` fails closed: input that does not fit prints an error and exits, and the Safe-Fix record and the line comment say so; `system`/`popen` refuse shell metacharacters |
 | `format_literal` | `printf(msg)` becomes `printf("%s", msg)` |
 | `bound_format` | `scanf("%s", buf)` becomes `scanf("%63s", buf)` |
 | `env_secret` | literal credential becomes `cl_secret("NAME")` (read from the environment) |

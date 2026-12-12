@@ -478,6 +478,17 @@ def _mask(s: str) -> str:
     return s[:2] + "*" * (len(s) - 4) + s[-2:]
 
 
+_STRING_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+
+
+def mask_literals(text: str) -> str:
+    """Mask the contents of every string literal in a line of code, keeping the quotes.
+
+    Used for the code snippets of hard-coded credential findings (CWE-798), so a report never
+    shows the full secret; the summary already masks it with _mask()."""
+    return _STRING_LITERAL.sub(lambda m: '"' + _mask(m.group(1)) + '"', text)
+
+
 @register
 class NamedLiteral(Condition):
     name, min_args, max_args, generator = "named_literal", 1, 1, True
