@@ -115,14 +115,25 @@ def clone_repository(url: str, branch: str | None, dest: Path, timeout: int = 30
         raise IngestError(f"git clone failed: {exc}") from None
 
 
+def _inside(path: Path, real_root: Path) -> bool:
+    """True if the real location of path (all links and junctions resolved) is inside real_root."""
+    try:
+        return path.resolve().is_relative_to(real_root)
+    except OSError:
+        return False
+
+
 def discover(root: Path, excludes: list[str] | None = None) -> list[Path]:
     """Recursively find supported C/C++ source and header files."""
     excludes = excludes or []
     found: list[Path] = []
+    real_root = root.resolve()
     for dirpath, dirnames, filenames in os.walk(root):
         rel_dir = Path(dirpath).relative_to(root).as_posix()
+        # Do not walk into a folder whose real location is outside the project
+        # (a symlinked folder, or a Windows junction, which os.walk does follow).
         dirnames[:] = sorted(d for d in dirnames
-                             if d not in SKIP_DIRS and not any(
+                             if d not in SKIP_DIRS and _inside(Path(dirpath) / d, real_root) and not any(
                                  fnmatch(f"{rel_dir}/{d}".lstrip("./"), pat) or fnmatch(d, pat)
                                  for pat in excludes))
         for fn in sorted(filenames):
@@ -131,7 +142,7 @@ def discover(root: Path, excludes: list[str] | None = None) -> list[Path]:
             full = Path(dirpath) / fn
             # A symlink can point outside the project (e.g. to a private file).
             # Skip it; a real file inside the project is still scanned directly.
-            if full.is_symlink():
+            if full.is_symlink() or not _inside(full, real_root):
                 continue
             rel = f"{rel_dir}/{fn}".lstrip("./") if rel_dir != "." else fn
             if any(fnmatch(rel, pat) or fnmatch(fn, pat) for pat in excludes):

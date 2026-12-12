@@ -180,11 +180,16 @@ def print_dashboard(rep: ScanReport, color: bool, verbose: bool = False, limit: 
         times = "×" if uni else "x"
         p("   " + "  ".join(f"{k} {times}{v}" for k, v in sorted(cwes.items(), key=lambda kv: (-kv[1], kv[0]))))
     score, band = rep.summary["score"], rep.summary["band"]
-    filled = round(score / 5)
+    unscored = band == "Not analysed"
+    filled = 0 if unscored else round(score / 5)
     bar = full * filled + empty * (20 - filled)
-    p(f"   {s(SCORE_LABEL.get(rep.mode, 'Health Score'), 'bold')}  {s('n/a' if band == 'Not analysed' else f'{score}/100', 'bold')}  "
+    p(f"   {s(SCORE_LABEL.get(rep.mode, 'Health Score'), 'bold')}  {s('n/a' if unscored else f'{score}/100', 'bold')}  "
       f"[{s(bar, *BAND_STYLE[band][:2])}]  {s(band, *BAND_STYLE[band])}")
-    p(s(f"   score = {rep.summary['formula']} = 100 - {rep.summary['penalty']}", "dim"))
+    if not unscored:
+        p(s(f"   score = {rep.summary['formula']} = 100 - {rep.summary['penalty']}", "dim"))
+    partial = partial_note(rep.summary)
+    if partial:
+        p(s(f"   {partial}", "byellow"))
 
     tr, b = rep.transpile, rep.build
     if tr is not None:
@@ -284,16 +289,33 @@ def _e(x) -> str:
     return html.escape(str(x), quote=True)
 
 
+def partial_note(summary: dict) -> str:
+    """One line warning that some files had parse errors, or '' when the analysis is complete."""
+    if summary.get("status") != "Partial":
+        return ""
+    bad, total = summary.get("files_with_errors", 0), summary.get("files_total", 0)
+    return (f"Partial analysis: {bad} of {total} file(s) had parse errors, "
+            "so some problems in them may not be reported.")
+
+
 def write_html(rep: ScanReport, path: Path) -> None:
     sm = rep.summary
     score, band = sm["score"], sm["band"]
     col = BAND_COLOR[band]
     circ = 2 * 3.14159 * 52
-    shown_score = "n/a" if band == "Not analysed" else score
-    gauge = (f'<svg width="140" height="140" viewBox="0 0 120 120" role="img" aria-label="score {score}">'
+    unscored = band == "Not analysed"
+    shown_score = "n/a" if unscored else score
+    arc = 0 if unscored else circ * score / 100
+    label = "score not available: no file could be analysed" if unscored else f"score {score}"
+    score_detail = "" if unscored else (
+        f'<div class="muted" style="font-size:12px;margin-top:6px"><code>{_e(sm["formula"])}</code>'
+        f"<br>= 100 − {sm['penalty']}</div>")
+    if partial_note(sm):
+        score_detail += f'<p class="bad" style="font-size:13px">{_e(partial_note(sm))}</p>'
+    gauge = (f'<svg width="140" height="140" viewBox="0 0 120 120" role="img" aria-label="{label}">'
              f'<circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="10"/>'
              f'<circle cx="60" cy="60" r="52" fill="none" stroke="{col}" stroke-width="10" '
-             f'stroke-dasharray="{circ * score / 100:.1f} {circ:.1f}" transform="rotate(-90 60 60)" '
+             f'stroke-dasharray="{arc:.1f} {circ:.1f}" transform="rotate(-90 60 60)" '
              f'stroke-linecap="round"/><text x="60" y="68" text-anchor="middle" font-size="28" '
              f'font-weight="700" fill="currentColor">{shown_score}</text></svg>')
     c = sm["counts"]
@@ -417,7 +439,7 @@ def write_html(rep: ScanReport, path: Path) -> None:
  <div class="card score"><div>{gauge}</div><div style="margin:6px 0 8px">
  <span class="band" style="background:{col}">{_e(band)}</span></div>
  <div class="muted">{_e(SCORE_LABEL.get(rep.mode, 'Health Score'))}</div>
- <div class="muted" style="font-size:12px;margin-top:6px"><code>{_e(sm['formula'])}</code><br>= 100 − {sm['penalty']}</div></div>
+ {score_detail}</div>
  <div class="card"><h2>Severity summary</h2><div class="chips">{chips}</div>
  <p class="muted">{len(rep.findings)} findings ({potential} potential). Duplicate findings for the same
  weakness on the same line are merged. The score is a prioritisation metric, not a proof of exploitability.</p></div>

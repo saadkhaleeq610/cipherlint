@@ -233,6 +233,13 @@ class ScoringTests(unittest.TestCase):
         self.assertTrue(scoring.summarize([SimpleNamespace(severity="CRITICAL")])["critical_findings_present"])
         self.assertFalse(scoring.summarize([])["critical_findings_present"])
 
+    def test_findings_in_files_with_parse_errors_keep_the_score(self):
+        # Issue #6: the parser recovers from errors, so real findings must not be hidden as "Not analysed".
+        from types import SimpleNamespace
+        sm = scoring.summarize([SimpleNamespace(severity="HIGH")], [{"errors": 1}])
+        self.assertEqual((sm["status"], sm["band"], sm["score"]), ("Partial", "Excellent", 93))
+        self.assertEqual((sm["files_with_errors"], sm["files_total"]), (1, 1))
+
 
 class IngestTests(unittest.TestCase):
     def test_github_url_forms(self):
@@ -282,6 +289,27 @@ class IngestTests(unittest.TestCase):
             shutil.rmtree(outside, ignore_errors=True)
             shutil.rmtree(project, ignore_errors=True)
 
+    @unittest.skipUnless(sys.platform == "win32", "folder junctions exist only on Windows")
+    def test_folder_junctions_are_not_followed(self):
+        # Issue #7: a junction is not a symlink, and os.walk walks into it.
+        outside = Path(tempfile.mkdtemp(prefix="cl_outside_"))
+        project = Path(tempfile.mkdtemp(prefix="cl_project_"))
+        junction = project / "linkdir"
+        try:
+            (outside / "secret.cpp").write_text("int leaked() { return 0; }\n")
+            (project / "real.cpp").write_text("int main() { return 0; }\n")
+            made = subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(outside)],
+                                  capture_output=True, text=True)
+            if made.returncode != 0:
+                self.skipTest("could not create a folder junction: " + made.stdout + made.stderr)
+            self.assertTrue((junction / "secret.cpp").exists())   # the junction really works
+            self.assertEqual([p.name for p in discover(project)], ["real.cpp"])
+        finally:
+            if junction.exists():
+                os.rmdir(junction)   # removes only the junction, never the folder it points to
+            shutil.rmtree(outside, ignore_errors=True)
+            shutil.rmtree(project, ignore_errors=True)
+
     def test_discovery_finds_all_extensions(self):
         ws = prepare(str(DEMO))
         names = sorted(p.name for p in ws.files)
@@ -316,6 +344,49 @@ class EndToEndTests(unittest.TestCase):
         self.assertTrue(should_build(False, True, True))     # clone, --build-clone: compile
         self.assertTrue(should_build(False, False, False))   # local folder: compile as before
         self.assertFalse(should_build(True, False, False))   # --no-build: never compile
+
+    def test_skipped_clone_build_is_reported(self):
+        # Issue #8: a clone that is not compiled must say so, and how to compile it.
+        from unittest import mock
+        from cipherlint import ingest
+        copy = Path(tempfile.mkdtemp(prefix="cl_fakeclone_")) / "demo"
+        shutil.copytree(DEMO, copy)
+
+        def fake_prepare(target, branch=None, excludes=None):   # treat the copy as a GitHub clone
+            ws = ingest.prepare(target, branch=branch, excludes=excludes)
+            ws.is_clone, ws.url = True, "https://github.com/example/demo"
+            return ws
+
+        try:
+            with mock.patch.object(cli, "prepare", fake_prepare):
+                code, out, _ = run_cli(str(copy), "--mode", "security", "--out", str(self.out))
+            self.assertIn("SKIPPED", out)
+            self.assertIn("--build-clone", out)
+            report = json.loads((self.out / "cipherlint_report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["build"]["status"], "skipped")
+            self.assertFalse(list(self.out.glob("cipherlint_fixed*")), "a clone must not be compiled")
+            self.assertIn("--build-clone", (self.out / "audit_report.html").read_text(encoding="utf-8"))
+        finally:
+            shutil.rmtree(copy.parent, ignore_errors=True)
+
+    def test_partial_scan_keeps_score_and_says_why(self):
+        # Issue #6 end to end: one syntax error plus a real overflow.
+        folder = Path(tempfile.mkdtemp(prefix="cl_partial_"))
+        try:
+            (folder / "app.cpp").write_text(
+                "#include <cstring>\n"
+                "void copy_name(char* src) { char buf[8]; strcpy(buf, src); }\n"
+                "int broken( { return 0; }\n", encoding="utf-8")
+            code, out, _ = run_cli(str(folder), "--mode", "security", "--no-fix", "--no-build",
+                                   "--out", str(self.out))
+            self.assertIn("CWE-120", out)
+            self.assertIn("93/100", out)
+            self.assertNotIn("Not analysed", out)
+            self.assertIn("Partial analysis: 1 of 1 file(s) had parse errors", out)
+            html = (self.out / "audit_report.html").read_text(encoding="utf-8")
+            self.assertIn("Partial analysis", html)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
 
     def test_cli_errors(self):
         code, _, err = run_cli("no/such/dir", "--out", str(self.out))

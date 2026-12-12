@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import __version__, backends
-from .builder import build as build_binary
+from .builder import BuildReport, build as build_binary
 from .engine import SEVERITY_RANK, Engine
 from .frontend import FrontendError, run_frontend, show
 from .graph import ProjectGraph
@@ -216,6 +216,9 @@ def main(argv: list[str] | None = None) -> int:
                 mains = sum(len(graph.defs.get(n, [])) for n in ("main", "wmain", "WinMain", "wWinMain"))
                 br = build_binary(tr, out, mains, list(parsed.files), args.compiler)
                 timings["build"] = time.perf_counter() - t
+            elif not args.no_build:   # a clone without --build-clone: say so instead of staying silent
+                br = BuildReport("skipped", message="cloned repository, not compiled "
+                                                    "(add --build-clone to compile it)")
 
         tac_sum = py_sum = None
         if "tac" in emit:
