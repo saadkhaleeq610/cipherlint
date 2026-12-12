@@ -7,7 +7,9 @@ Risk bands: 90-100 Excellent, 75-89 Good, 50-74 Needs Improvement,
 High Risk.
 
 A scan where no file could be analysed is labelled "Not analysed" instead of
-Excellent (see analysis_status).
+Excellent (see analysis_status). The parser recovers from syntax errors, so a
+file with errors can still produce real findings: such a scan is "Partial" and
+keeps its score, because hiding the score would hide the risk.
 """
 
 from __future__ import annotations
@@ -49,11 +51,17 @@ def summarize(findings, files_info: list[dict] | None = None) -> dict:
     score = health_score(counts)
     # files_info=None keeps the old behaviour when only findings are known.
     status = "Complete" if files_info is None else analysis_status(files_info)
+    if status == NOT_ANALYSED and findings:
+        # Every file had parse errors, but the parser recovered and found real problems.
+        status = "Partial"
     band = NOT_ANALYSED if status == NOT_ANALYSED else risk_band(score, counts)
+    infos = files_info or []
     return {
         "score": score,
         "band": band,
         "status": status,
+        "files_total": len(infos),
+        "files_with_errors": sum(1 for f in infos if f.get("errors")),
         "critical_findings_present": counts["CRITICAL"] > 0,
         "counts": counts,
         "penalty": sum(WEIGHTS[s] * counts[s] for s in WEIGHTS),
