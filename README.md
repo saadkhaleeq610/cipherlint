@@ -363,7 +363,7 @@ tests/                 test_cipherlint.py, projects/{clean_project, strict_error
 python -m unittest discover -s tests -v
 ```
 
-There are 30 tests. They cover the lexer, the parser on modern C++, the JSON schema, DSL validation
+There are 41 tests. The original 30 cover the lexer, the parser on modern C++, the JSON schema, DSL validation
 errors, adding a new rule, every `@expect` tag, zero findings on the clean project, distinct results
 per mode, cross-file, header-propagated and cross-scope findings, deduplication, the score formula
 and bands, GitHub URL parsing, invalid inputs, and an end-to-end run. The end-to-end test runs the
@@ -372,6 +372,14 @@ checks that the original sources are unchanged. Back-end tests check that TAC op
 behaviour (via the interpreter), that a constant program folds to a single `return 10`, that C
 division semantics hold, that the Python translation of the algorithms project matches the native
 binary's output exactly, and that untranslatable code becomes explained stubs.
+
+The other 11 are regression tests added during development, one for each defect fixed after review:
+a missing branch reported as a branch error, symlinks and Windows folder junctions not followed, a
+scan with no analysable file not shown as clean, findings in files with parse errors keeping their
+score, hard-coded secrets masked in every report, cloned repositories not compiled by default (and
+the skip reported), and secret masking at unit level. The end-to-end test also checks that the
+Safe-Fix `strcpy` wrapper stops the program on oversized input. On Windows the symlink test is
+skipped unless the user may create symbolic links.
 
 ## 12. Scope limitations
 
