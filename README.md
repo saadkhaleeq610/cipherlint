@@ -400,3 +400,10 @@ plus common `std::string`, `std::vector` and iostream use. It does not model int
 | Tayyab Akhtar | `.hch` DSL and pre-processor (`hch.py`, `sec_rules.hch`); C++ lexer (`lexer.*`, `token.h`); the eight security rule families and their conditions; CWE mapping and scoring (`engine.py`, `scoring.py`); CLI with folder/GitHub ingestion (`cli.py`, `ingest.py`) |
 | Saad Khaleeq | C++ parser, symbol table and JSON bridge (`parser.*`, `semantic.*`, `json.*`, `main.cpp`); project graph (`graph.py`); performance and strict rules; Safe-Fix transpiler and build (`transpiler.py`, `builder.py`, `toolchain.py`); dashboard and HTML report (`report.py`) |
 | Both | Three-address code and optimiser (`tac.py`), C/C++ → Python back end (`pygen.py`, `backends.py`), test suite and test projects, reviews, final report, demo |
+
+## 14. License
+
+CipherLint is open source under the [MIT License](LICENSE). Anyone may use, copy, modify and
+distribute it, provided the copyright notice and the license text are kept in all copies.
+
+Copyright (c) 2026 Tayyab Akhtar and Saad Khaleeq.
